@@ -1,4 +1,3 @@
-
 name: Keep Streamlit App Awake
 
 on:
@@ -13,6 +12,7 @@ permissions:
 jobs:
   ping:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
 
     steps:
       - name: Set up Python
@@ -31,24 +31,30 @@ jobs:
         run: |
           python - <<'PY'
           import os
+          import time
           from playwright.sync_api import sync_playwright
 
-          url = os.environ["APP_URL"]
-
+          url = os.environ.get("APP_URL", "").strip()
           if not url:
               raise ValueError("STREAMLIT_APP_URL is not configured")
+
+          APP_SELECTOR = '[data-testid="stAppViewContainer"]'
+
+          def app_loaded(page):
+              for frame in page.frames:
+                  try:
+                      if frame.locator(APP_SELECTOR).count() > 0:
+                          return True
+                  except Exception:
+                      pass
+              return False
 
           with sync_playwright() as p:
               browser = p.chromium.launch(headless=True)
               page = browser.new_page()
 
               try:
-                  page.goto(
-                      url,
-                      timeout=60000,
-                      wait_until="domcontentloaded"
-                  )
-
+                  page.goto(url, timeout=60000, wait_until="domcontentloaded")
                   page.wait_for_timeout(15000)
 
                   clicked = False
@@ -60,12 +66,17 @@ jobs:
                           clicked = True
                           break
 
-                  if clicked:
-                      page.wait_for_selector('[data-testid="stAppViewContainer"]', timeout=60000)
-                      print("App successfully woken up.")
+                  if not clicked:
+                      print("No wake button found. App appears awake.")
+
+                  deadline = time.time() + (90 if clicked else 45)
+                  while time.time() < deadline:
+                      if app_loaded(page):
+                          print("App is up and running.")
+                          break
+                      page.wait_for_timeout(2000)
                   else:
-                      page.wait_for_selector('[data-testid="stAppViewContainer"]', timeout=30000)
-                      print("App is already awake and active.")
+                      raise RuntimeError("App did not load within the timeout")
 
               finally:
                   browser.close()
