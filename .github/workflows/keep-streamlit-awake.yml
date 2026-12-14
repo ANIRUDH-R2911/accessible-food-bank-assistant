@@ -3,7 +3,7 @@ name: Keep Streamlit App Awake
 
 on:
   schedule:
-    - cron: '23 */8 * * *'
+    - cron: '23 */4 * * *'
 
   workflow_dispatch:
 
@@ -51,19 +51,21 @@ jobs:
 
                   page.wait_for_timeout(15000)
 
-                  wake_btn = page.get_by_role(
-                      "button",
-                      name="Yes, get this app back up!"
-                  )
+                  clicked = False
+                  for frame in page.frames:
+                      wake_btn = frame.get_by_role("button", name="Yes, get this app back up!")
+                      if wake_btn.count() > 0 and wake_btn.first.is_visible():
+                          print("App is sleeping. Clicking wake button...")
+                          wake_btn.first.click()
+                          clicked = True
+                          break
 
-                  if wake_btn.count() > 0 and wake_btn.is_visible():
-                      print("App is sleeping. Attempting to wake it...")
-                      wake_btn.click()
-                      page.wait_for_timeout(30000)
+                  if clicked:
+                      page.wait_for_selector('[data-testid="stAppViewContainer"]', timeout=60000)
+                      print("App successfully woken up.")
                   else:
-                      print("App is already accessible.")
-
-                  print("Streamlit app visit completed.")
+                      page.wait_for_selector('[data-testid="stAppViewContainer"]', timeout=30000)
+                      print("App is already awake and active.")
 
               finally:
                   browser.close()
